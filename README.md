@@ -56,6 +56,16 @@ Videdown 通过 yt-dlp 支持 1000+ 个视频和音频平台。主要支持：
 
 ## 🚀 安装使用
 
+### macOS 下载安装（Apple Silicon）
+
+本 fork 提供 macOS arm64 版（v1.2.10），在 [Releases](https://github.com/ljbljb007/videdown/releases) 下载 `Videdown-1.2.10-mac-arm64.zip`。
+
+1. 先用 Homebrew 安装依赖工具：`brew install yt-dlp ffmpeg`（YouTube 解析还需要 Node.js：`brew install node`）
+2. 解压 zip，把 `Videdown.app` 拖到「应用程序」
+3. 该版本为 ad-hoc 签名、未经 Apple 公证，首次打开如被 Gatekeeper 拦截，在终端执行一次：
+   `xattr -dr com.apple.quarantine /Applications/Videdown.app`
+4. 打开 Videdown 即可使用。支持小红书 App 分享的 xhslink 短链和 rednote 链接（自动转换为完整链接解析）
+
 ### 下载安装
 
 1. 访问 [Releases](https://github.com/cshuangyy/videdown/releases) 页面
@@ -119,6 +129,14 @@ pnpm dev
 
 # 构建生产版本
 pnpm build
+```
+
+macOS arm64 版构建（需要先由 `ldstore.ico` 生成 512×512 的 `build-icon.png`）：
+
+```
+npm install
+npx vue-tsc && npx vite build
+npx electron-builder --mac dir --arm64 --config electron-builder.mac.json
 ```
 
 ## 📖 使用说明

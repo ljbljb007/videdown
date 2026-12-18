@@ -18,20 +18,23 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 
 
 let win: BrowserWindow | null
 
-// 获取 yt-dlp 路径
+// 获取 yt-dlp 路径（跨平台）
 function getYtDlpPath(): string {
+  const isWin = process.platform === 'win32'
+  const ytDlpName = isWin ? 'yt-dlp.exe' : 'yt-dlp'
   const possiblePaths = [
-    path.join(process.env.APP_ROOT, 'yt-dlp.exe'),
-    path.join(process.resourcesPath || '', 'yt-dlp.exe'),
-    path.join(__dirname, '..', '..', 'yt-dlp.exe'),
+    path.join(process.env.APP_ROOT || '', ytDlpName),
+    path.join(process.resourcesPath || '', ytDlpName),
+    path.join(__dirname, '..', '..', ytDlpName),
+    ...(isWin ? [] : ['/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp']),
   ]
-  
+
   for (const p of possiblePaths) {
     if (fs.existsSync(p)) {
       return p
     }
   }
-  return 'yt-dlp.exe'
+  return ytDlpName
 }
 
 // 获取 ffmpeg 路径（跨平台）
@@ -48,7 +51,9 @@ function getFfmpegPath(): string {
     path.join(__dirname, '..', '..', ffmpegName),
     // 2. 当前目录
     path.join(process.cwd(), ffmpegName),
-    // 3. 系统 PATH 中的 ffmpeg
+    // 3. Homebrew / 系统路径（macOS/Linux）
+    ...(isWin ? [] : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']),
+    // 4. 系统 PATH 中的 ffmpeg
     ffmpegName
   ]
   
@@ -75,8 +80,9 @@ function checkJsRuntime(): { available: boolean; path: string | null; name: stri
   const nodeName = isWin ? 'node.exe' : 'node'
   const nodePaths = [
     nodeName,
-    isWin ? 'C:\\Program Files\\nodejs\\node.exe' : '/usr/bin/node',
+    isWin ? 'C:\\Program Files\\nodejs\\node.exe' : '/opt/homebrew/bin/node',
     isWin ? 'C:\\Program Files (x86)\\nodejs\\node.exe' : '/usr/local/bin/node',
+    ...(isWin ? [] : ['/usr/bin/node']),
     isWin ? 'D:\\NodeJs\\node.exe' : '',
     isWin ? 'E:\\NodeJs\\node.exe' : '',
   ]
@@ -118,7 +124,7 @@ async function promptNodeDownload(): Promise<void> {
     type: 'info',
     title: '需要 Node.js 运行时',
     message: 'YouTube 视频解析需要 Node.js 运行时',
-    detail: '点击"确定"将跳转到 Node.js 下载页面，请下载 Windows Installer (.msi) 版本并安装后重试。',
+    detail: '点击"确定"将跳转到 Node.js 下载页面，请下载并安装适合你系统的版本后重试。',
     buttons: ['确定', '取消'],
     defaultId: 0,
   })
@@ -168,6 +174,51 @@ function isKuaishouUrl(url: string): boolean {
 // @ts-ignore
 function isBilibiliUrl(url: string): boolean {
   return url.includes('bilibili.com') || url.includes('b23.tv')
+}
+
+// 小红书链接规范化：yt-dlp 不识别 xhslink 短链和 rednote 域名，
+// 需要先解析短链重定向，再改写成 www.xiaohongshu.com/explore/<id>，
+// 并保留 xsec_token（没有它 yt-dlp 拿不到视频格式）。
+async function normalizeXiaohongshuUrl(rawUrl: string): Promise<string> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return rawUrl
+  }
+  const host = parsed.hostname.toLowerCase()
+
+  if (host === 'xhslink.com' || host === 'xhslink.cn' || host.endsWith('.xhslink.com')) {
+    try {
+      const resp = await fetch(rawUrl, {
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+      })
+      const location = resp.headers.get('location')
+      if (location) {
+        return normalizeXiaohongshuUrl(new URL(location, rawUrl).toString())
+      }
+    } catch {
+      // 解析短链失败时回退到原始链接，让 yt-dlp 报错
+    }
+    return rawUrl
+  }
+
+  if (host.endsWith('xiaohongshu.com') || host.endsWith('rednote.com')) {
+    const match = parsed.pathname.match(/\/(?:explore|discovery\/item)\/([0-9a-zA-Z]+)/)
+    if (match) {
+      const normalized = new URL(`https://www.xiaohongshu.com/explore/${match[1]}`)
+      const token = parsed.searchParams.get('xsec_token')
+      const source = parsed.searchParams.get('xsec_source')
+      if (token) normalized.searchParams.set('xsec_token', token)
+      if (source) normalized.searchParams.set('xsec_source', source)
+      return normalized.toString()
+    }
+  }
+
+  return rawUrl
 }
 
 // 默认下载目录
@@ -576,9 +627,14 @@ async function parseDouyinWithAPI(url: string): Promise<any> {
 function getChromiumPath(): string | null {
   // 1. 优先使用系统 Chrome
   const chromePaths = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    path.join(os.homedir(), 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     path.join(os.homedir(), 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
   ]
   for (const p of chromePaths) {
     if (fs.existsSync(p)) return p
@@ -586,6 +642,7 @@ function getChromiumPath(): string | null {
 
   // 2. 使用系统 Edge（Windows 10/11 预装）
   const edgePaths = [
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
@@ -601,9 +658,14 @@ function getChromiumPath(): string | null {
 function getAvailableBrowser(): string {
   // 优先检查 Chrome
   const chromePaths = [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    path.join(os.homedir(), 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     path.join(os.homedir(), 'AppData', 'Local', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
   ]
   for (const p of chromePaths) {
     if (fs.existsSync(p)) return 'chrome'
@@ -611,6 +673,7 @@ function getAvailableBrowser(): string {
 
   // 然后检查 Edge
   const edgePaths = [
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     path.join(os.homedir(), 'AppData', 'Local', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
@@ -1868,7 +1931,7 @@ async function parseKuaishouWithPuppeteer(url: string): Promise<any> {
 
 // 解析视频信息
 ipcMain.handle('ytdlp:parse', async (_event, ...args) => {
-  const url = args[0] as string
+  let url = args[0] as string
   const cookiesFile = args[1] as string | undefined
   // 如果是抖音链接，优先使用 API 解析
   if (isDouyinUrl(url)) {
@@ -1895,6 +1958,9 @@ ipcMain.handle('ytdlp:parse', async (_event, ...args) => {
     }
   }
   
+  // 小红书短链/红书域名先规范化，否则 yt-dlp 无法识别
+  url = await normalizeXiaohongshuUrl(url)
+
   return new Promise(async (resolve, reject) => {
     const ytdlpPath = getYtDlpPath()
     const isYoutube = url.includes('youtube.com') || url.includes('youtu.be')
@@ -2316,6 +2382,9 @@ ipcMain.handle('ytdlp:download', async (_event, options: {
       }
     }
     
+    // 小红书短链/红书域名先规范化，否则 yt-dlp 无法识别
+    options.url = await normalizeXiaohongshuUrl(options.url)
+
     const ytdlpPath = getYtDlpPath()
     const isYoutube = options.url.includes('youtube.com') || options.url.includes('youtu.be')
     const isBilibili = options.url.includes('bilibili.com') || options.url.includes('b23.tv')

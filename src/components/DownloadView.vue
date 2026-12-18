@@ -689,8 +689,12 @@ function extractUrl(text: string): string {
   const douyinMatch = cleanText.match(/https:\/\/v\.douyin\.com\/[a-zA-Z0-9_\-]+/i)
   if (douyinMatch) return douyinMatch[0]
   
+  // 小红书短链接匹配（App 分享的 xhslink）
+  const xhslinkMatch = cleanText.match(/https:\/\/xhslink\.(com|cn)\/[^\s`]+/i)
+  if (xhslinkMatch) return xhslinkMatch[0]
+
   // 小红书链接匹配
-  const xiaohongshuMatch = cleanText.match(/https:\/\/www\.xiaohongshu\.com\/discovery\/item\/[a-zA-Z0-9]+[^\s`]*/i)
+  const xiaohongshuMatch = cleanText.match(/https:\/\/(www\.)?(xiaohongshu|rednote)\.com\/(discovery\/item|explore)\/[a-zA-Z0-9]+[^\s`]*/i)
   if (xiaohongshuMatch) return xiaohongshuMatch[0]
   
   // B站链接匹配
@@ -780,14 +784,16 @@ async function parseVideo() {
       errorMsg = '请输入有效的链接'
     } else if (errorMsg.includes('not found') || errorMsg.includes('404')) {
       errorMsg = '视频不存在或已被删除'
+    } else if (errorMsg.includes('No video formats found')) {
+      errorMsg = '没找到可下载的视频：如果是小红书图文笔记则没有视频；视频笔记请用 App 分享的完整链接重试'
     } else if (errorMsg.includes('private') || errorMsg.includes('登录')) {
       errorMsg = '该视频需要登录才能访问'
     } else if (errorMsg.includes('network') || errorMsg.includes('timeout')) {
       errorMsg = '网络连接超时，请检查网络后重试'
     } else if (errorMsg.includes('ffmpeg') || errorMsg.includes('FFmpeg')) {
-      errorMsg = 'FFmpeg 未找到，请确保 ffmpeg.exe 存在于程序目录'
+      errorMsg = 'FFmpeg 未找到，请确保已安装 ffmpeg（macOS 可用 brew install ffmpeg）'
     } else if (errorMsg.toLowerCase().includes('yt-dlp') && (errorMsg.includes('not found') || errorMsg.includes('未找到') || errorMsg.includes('cannot find') || errorMsg.includes('enoent'))) {
-      errorMsg = 'yt-dlp 未找到，请确保 yt-dlp.exe 存在于程序目录'
+      errorMsg = 'yt-dlp 未找到，请确保已安装 yt-dlp（macOS 可用 brew install yt-dlp）'
     } else if (!errorMsg || errorMsg === '解析失败') {
       errorMsg = '无法解析该链接，请检查链接是否正确或尝试其他视频'
     }
@@ -1004,7 +1010,7 @@ async function processDownload(task: DownloadTask) {
     } else if (errorMsg.includes('network') || errorMsg.includes('timeout') || errorMsg.includes('ECONNRESET')) {
       errorMsg = '网络连接中断，请检查网络后重试'
     } else if (errorMsg.includes('ffmpeg') || errorMsg.includes('FFmpeg')) {
-      errorMsg = 'FFmpeg 合并失败，请确保 ffmpeg.exe 存在于程序目录'
+      errorMsg = 'FFmpeg 合并失败，请确保已安装 ffmpeg（macOS 可用 brew install ffmpeg）'
     } else if (errorMsg.includes('cancel') || errorMsg.includes('abort')) {
       errorMsg = '下载已取消'
     }
